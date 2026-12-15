@@ -1,0 +1,1846 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <!-- Cấu hình Web App (PWA) cho iOS & Android -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="FitAI">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#10B981">
+    <title>FitAI - Trợ lý Dinh dưỡng & Huấn luyện viên CamAI</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Plus Jakarta Sans & Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- MediaPipe Pose & Drawing Utils (Nhận diện khung xương AI trên Camera thật) -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <!-- QRCode.js (Tạo mã QR trực tiếp trên trình duyệt cho demo lớp học) -->
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" crossorigin="anonymous"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow-x: hidden;
+            -webkit-tap-highlight-color: transparent;
+            padding-top: env(safe-area-inset-top);
+            background-color: #f8fafc;
+        }
+        button, a, select {
+            touch-action: manipulation;
+        }
+        .safe-bottom {
+            padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+        }
+        /* Ngăn trình duyệt iOS tự động phóng to màn hình khi bấm vào ô nhập liệu */
+        input, select, textarea {
+            font-size: 16px !important;
+        }
+        @media (min-width: 640px) {
+            input, select, textarea {
+                font-size: 0.8125rem !important;
+            }
+        }
+        #qr-canvas-container img,
+        #qr-canvas-container canvas {
+            display: block;
+            margin: 0 auto;
+            border-radius: 0.5rem;
+            max-width: 100%;
+            height: auto;
+        }
+        h1, h2, h3, .font-heading {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+        }
+        /* Hiệu ứng sóng âm cho AI Voice Coach */
+        @keyframes wave {
+            0%, 100% { height: 6px; }
+            50% { height: 24px; }
+        }
+        .voice-bar {
+            animation: wave 1s ease-in-out infinite;
+        }
+        .voice-bar:nth-child(2) { animation-delay: 0.15s; }
+        .voice-bar:nth-child(3) { animation-delay: 0.3s; }
+        .voice-bar:nth-child(4) { animation-delay: 0.45s; }
+        .voice-bar:nth-child(5) { animation-delay: 0.2s; }
+
+        /* Hiệu ứng quét radar trên khung Camera AI */
+        @keyframes scanline {
+            0% { top: 0%; opacity: 0; }
+            15% { opacity: 0.8; }
+            85% { opacity: 0.8; }
+            100% { top: 100%; opacity: 0; }
+        }
+        .scan-line {
+            animation: scanline 3.5s linear infinite;
+        }
+
+        /* Chuyển cảnh mượt mà */
+        .tab-content {
+            transition: opacity 0.3s ease, transform 0.3s ease;
+        }
+        .tab-hidden {
+            display: none;
+            opacity: 0;
+            transform: translateY(8px);
+        }
+        .tab-active {
+            display: block;
+            opacity: 1;
+            transform: translateY(0);
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+    <!-- Thanh điều hướng trên cùng (Top Navigation Bar) -->
+    <header id="main-navbar" class="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200 transition-colors duration-300">
+        <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
+            <!-- Logo thương hiệu -->
+            <div class="flex items-center gap-2 shrink-0 cursor-pointer" onclick="switchTab('dashboard')">
+                <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-md shadow-emerald-500/20">
+                    <i data-lucide="activity" class="w-5 h-5 sm:w-6 sm:h-6"></i>
+                </div>
+                <div>
+                    <span class="font-heading font-extrabold text-lg sm:text-xl tracking-tight text-slate-900" id="nav-brand-text">Fit<span class="text-emerald-500">AI</span></span>
+                    <span class="hidden sm:inline-block ml-2 text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Demo v1.0</span>
+                </div>
+            </div>
+
+            <!-- Menu chuyển đổi 3 màn hình thuyết trình (Hiển thị trên tablet/desktop, điện thoại dùng thanh điều hướng dưới đáy) -->
+            <nav class="hidden md:flex items-center gap-1.5 sm:gap-2 bg-slate-100 p-1 rounded-2xl border border-slate-200/80" id="nav-pills-container">
+                <button onclick="switchTab('dashboard')" id="btn-tab-dashboard" class="nav-pill flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all bg-white text-emerald-600 shadow-sm cursor-pointer">
+                    <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+                    <span>1. Tổng quan</span>
+                </button>
+                <button onclick="switchTab('camai')" id="btn-tab-camai" class="nav-pill flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all text-slate-600 hover:text-slate-900 cursor-pointer">
+                    <i data-lucide="scan-face" class="w-4 h-4"></i>
+                    <span>2. CamAI</span>
+                </button>
+                <button onclick="switchTab('summary')" id="btn-tab-summary" class="nav-pill flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all text-slate-600 hover:text-slate-900 cursor-pointer">
+                    <i data-lucide="sparkles" class="w-4 h-4"></i>
+                    <span>3. Tư vấn</span>
+                </button>
+            </nav>
+
+            <!-- Nút mở Mã QR Demo & Hồ sơ người dùng -->
+            <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+                <button onclick="openQrModal()" id="btn-open-qr" class="flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition cursor-pointer" title="Hiển thị mã QR để cả lớp quét trên điện thoại">
+                    <i data-lucide="qr-code" class="w-4 h-4 text-emerald-400"></i>
+                    <span class="hidden sm:inline">Quét QR Demo</span>
+                    <span class="sm:hidden">Mã QR</span>
+                </button>
+
+                <div class="hidden lg:flex items-center gap-3 pl-2 border-l border-slate-200" id="nav-user-wrapper">
+                    <div class="text-right">
+                        <p class="text-xs font-medium text-slate-500" id="nav-user-sub">Mục tiêu: Giảm cân lành mạnh</p>
+                        <p class="text-sm font-bold text-slate-800" id="nav-user-name">Minh Anh • 62.5 kg</p>
+                    </div>
+                    <div class="w-10 h-10 rounded-full bg-emerald-100 border-2 border-emerald-500 flex items-center justify-center font-bold text-emerald-700">
+                        MA
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- NỘI DUNG CHÍNH -->
+    <main class="flex-1 pb-24 md:pb-0">
+
+        <!-- =====================================================================
+             MÀN HÌNH 1: BẢNG ĐIỀU KHIỂN TỔNG QUAN & TÍNH KCAL (DASHBOARD)
+        ====================================================================== -->
+        <section id="screen-dashboard" class="tab-content tab-active max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+            <!-- Header chào mừng & Chọn chế độ mục tiêu -->
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+                <div>
+                    <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900">Xin chào, Minh Anh! 👋</h1>
+                    <p class="text-slate-500 text-sm mt-1">Hôm nay bạn đang duy trì nhịp độ rất tốt. Hãy kiểm soát lượng Calo bên dưới nhé.</p>
+                </div>
+
+                <!-- Bộ chọn mục tiêu nhanh để demo khi thuyết trình -->
+                <div class="flex items-center gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm self-start">
+                    <span class="text-xs font-semibold text-slate-400 pl-2">Chế độ:</span>
+                    <button onclick="setGoal('lose')" id="goal-lose" class="goal-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500 text-white transition">Giảm cân</button>
+                    <button onclick="setGoal('maintain')" id="goal-maintain" class="goal-btn px-3 py-1.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition">Duy trì</button>
+                    <button onclick="setGoal('gain')" id="goal-gain" class="goal-btn px-3 py-1.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition">Tăng cơ</button>
+                </div>
+            </div>
+
+            <!-- Bento Grid Layout -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                
+                <!-- Cột trái (7/12): Hồ sơ cơ thể, Vòng tròn Kcal & Chỉ số Macros -->
+                <div class="lg:col-span-7 flex flex-col gap-6">
+
+                    <!-- THẺ NHẬP THÔNG SỐ CƠ THỂ & THUẬT TOÁN TDEE / BMI -->
+                    <div class="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                            <div class="flex items-center gap-2.5">
+                                <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center">
+                                    <i data-lucide="user-check" class="w-5 h-5"></i>
+                                </div>
+                                <div>
+                                    <h2 class="text-base font-bold text-slate-900">Hồ sơ Chỉ số Cơ thể & Tính TDEE</h2>
+                                    <p class="text-xs text-slate-500">Tự động tính BMI, BMR (Mifflin-St Jeor) & Calo mục tiêu</p>
+                                </div>
+                            </div>
+                            <!-- Huy hiệu hiển thị nhanh BMI & TDEE gốc -->
+                            <div class="flex items-center gap-2">
+                                <span id="bmi-badge" class="px-3 py-1 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    BMI: 22.9 (Bình thường)
+                                </span>
+                                <span id="tdee-base-badge" class="px-3 py-1 rounded-xl text-xs font-bold bg-slate-100 text-slate-700">
+                                    TDEE: 2,350 kcal
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Form nhập thông số -->
+                        <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                            <div>
+                                <label class="text-[11px] font-bold text-slate-500 block mb-1">Giới tính</label>
+                                <select id="body-gender" onchange="calculateHealthMetrics(true)" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-emerald-500">
+                                    <option value="female" selected>Nữ</option>
+                                    <option value="male">Nam</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-bold text-slate-500 block mb-1">Tuổi</label>
+                                <input type="number" id="body-age" value="24" min="12" max="90" oninput="calculateHealthMetrics(false)" onchange="calculateHealthMetrics(true)" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-emerald-500">
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-bold text-slate-500 block mb-1">Chiều cao (cm)</label>
+                                <input type="number" id="body-height" value="165" min="120" max="220" oninput="calculateHealthMetrics(false)" onchange="calculateHealthMetrics(true)" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-emerald-500">
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-bold text-slate-500 block mb-1">Cân nặng (kg)</label>
+                                <input type="number" id="body-weight" value="62.5" step="0.5" min="30" max="200" oninput="calculateHealthMetrics(false)" onchange="calculateHealthMetrics(true)" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-emerald-500">
+                            </div>
+                            <div class="col-span-2 sm:col-span-1">
+                                <label class="text-[11px] font-bold text-slate-500 block mb-1">Vận động</label>
+                                <select id="body-activity" onchange="calculateHealthMetrics(true)" class="w-full px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-emerald-500">
+                                    <option value="1.2">Ít vận động (x1.2)</option>
+                                    <option value="1.375">Nhẹ: 1-3 buổi (x1.375)</option>
+                                    <option value="1.55" selected>Vừa: 3-5 buổi (x1.55)</option>
+                                    <option value="1.725">Năng động: 6-7 buổi (x1.725)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Giải thích công thức thuật toán trực quan cho slide -->
+                        <div class="mt-3.5 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                            <span>Thuật toán BMR (Mifflin-St Jeor): <strong id="bmr-val" class="text-slate-800">1,390 kcal/ngày</strong></span>
+                            <span id="goal-formula-note" class="text-emerald-600 font-semibold">Mục tiêu Giảm cân = TDEE - 500 kcal</span>
+                        </div>
+                    </div>
+
+                    <!-- Thẻ Biểu đồ Calo Trung Tâm -->
+                    <div class="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm">
+                        <div class="flex items-center justify-between mb-6">
+                            <div>
+                                <h2 class="text-lg font-bold text-slate-900">Cân bằng Năng lượng Hôm nay</h2>
+                                <p class="text-xs text-slate-500">Công thức: Mục tiêu - Đã nạp + Đốt cháy = Còn lại</p>
+                            </div>
+                            <span id="goal-badge" class="px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-600 border border-emerald-200">
+                                Thâm hụt -500 kcal/ngày
+                            </span>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-8 items-center">
+                            <!-- SVG Vòng tròn tiến trình Kcal -->
+                            <div class="relative flex items-center justify-center mx-auto">
+                                <svg class="w-52 h-52 transform -rotate-90" viewBox="0 0 200 200">
+                                    <!-- Vòng nền -->
+                                    <circle cx="100" cy="100" r="82" stroke="#F1F5F9" stroke-width="16" fill="none" />
+                                    <!-- Vòng tiến trình -->
+                                    <circle id="kcal-ring-progress" cx="100" cy="100" r="82" stroke="#10B981" stroke-width="16" fill="none"
+                                        stroke-dasharray="515.22" stroke-dashoffset="150" stroke-linecap="round"
+                                        class="transition-all duration-700 ease-out" />
+                                </svg>
+                                <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Còn lại</span>
+                                    <span id="kcal-remaining" class="text-4xl font-extrabold text-slate-900 my-0.5">750</span>
+                                    <span class="text-xs font-bold text-emerald-600">kcal</span>
+                                </div>
+                            </div>
+
+                            <!-- Chi tiết 3 chỉ số Calo -->
+                            <div class="space-y-4">
+                                <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-between">
+                                    <div class="flex items-center gap-3">
+                                        <div class="w-9 h-9 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center">
+                                            <i data-lucide="target" class="w-5 h-5"></i>
+                                        </div>
+                                        <div>
+                                            <p class="text-xs text-slate-500 font-medium">Mục tiêu ngày</p>
+                                            <p class="text-sm font-bold text-slate-800">TDEE điều chỉnh</p>
+                                        </div>
+                                    </div>
+                                    <span id="kcal-target" class="text-base font-extrabold text-slate-900">1,850 kcal</span>
+                                </div>
+
+                                <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-between">
+                                    <div class="flex items-center gap-3">
+                                        <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center">
+                                            <i data-lucide="utensils" class="w-5 h-5"></i>
+                                        </div>
+                                        <div>
+                                            <p class="text-xs text-slate-500 font-medium">Đã nạp (Thức ăn)</p>
+                                            <p class="text-sm font-bold text-slate-800">4 bữa ăn</p>
+                                        </div>
+                                    </div>
+                                    <span id="kcal-food" class="text-base font-extrabold text-emerald-600">1,420 kcal</span>
+                                </div>
+
+                                <div class="p-3.5 rounded-2xl bg-orange-50/70 border border-orange-100 flex items-center justify-between">
+                                    <div class="flex items-center gap-3">
+                                        <div class="w-9 h-9 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center">
+                                            <i data-lucide="flame" class="w-5 h-5"></i>
+                                        </div>
+                                        <div>
+                                            <p class="text-xs text-slate-500 font-medium">Đã đốt (Tập luyện)</p>
+                                            <p class="text-sm font-bold text-slate-800">CamAI & Đi bộ</p>
+                                        </div>
+                                    </div>
+                                    <span id="kcal-burned" class="text-base font-extrabold text-orange-600">+320 kcal</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Thanh tiến trình 3 nhóm chất (Macros) -->
+                        <div class="mt-8 pt-6 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-5">
+                            <!-- Protein -->
+                            <div>
+                                <div class="flex justify-between text-xs font-bold mb-1.5">
+                                    <span class="text-slate-700">Đạm (Protein)</span>
+                                    <span class="text-emerald-600"><span id="macro-protein">108</span> / <span id="target-protein">130</span>g</span>
+                                </div>
+                                <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                                    <div id="bar-protein" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width: 83%"></div>
+                                </div>
+                            </div>
+                            <!-- Carbs -->
+                            <div>
+                                <div class="flex justify-between text-xs font-bold mb-1.5">
+                                    <span class="text-slate-700">Tinh bột (Carbs)</span>
+                                    <span class="text-blue-600"><span id="macro-carbs">145</span> / <span id="target-carbs">190</span>g</span>
+                                </div>
+                                <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                                    <div id="bar-carbs" class="h-full bg-blue-500 rounded-full transition-all duration-500" style="width: 76%"></div>
+                                </div>
+                            </div>
+                            <!-- Fat -->
+                            <div>
+                                <div class="flex justify-between text-xs font-bold mb-1.5">
+                                    <span class="text-slate-700">Chất béo (Fat)</span>
+                                    <span class="text-amber-500"><span id="macro-fat">42</span> / <span id="target-fat">55</span>g</span>
+                                </div>
+                                <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                                    <div id="bar-fat" class="h-full bg-amber-400 rounded-full transition-all duration-500" style="width: 76%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Thẻ Đề xuất tập luyện thông minh kích hoạt CamAI -->
+                    <div class="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 rounded-3xl p-6 text-white shadow-lg relative overflow-hidden flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                        <div class="relative z-10 max-w-md">
+                            <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-500/20 border border-orange-400/30 text-orange-300 text-xs font-bold mb-2">
+                                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                                <span>Gợi ý từ Huấn luyện viên AI</span>
+                            </div>
+                            <h3 class="text-lg font-bold">Đốt thêm 185 kcal với bài tập Squat & Plank!</h3>
+                            <p class="text-slate-300 text-xs mt-1 leading-relaxed">
+                                Bật Camera để AI nhận diện khung xương, đếm nhịp tự động và nhắc nhở điều chỉnh tư thế bằng giọng nói tiếng Việt.
+                            </p>
+                        </div>
+                        <button onclick="switchTab('camai')" class="relative z-10 shrink-0 px-5 py-3.5 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-sm shadow-lg shadow-orange-500/30 flex items-center gap-2 transition transform hover:scale-105 cursor-pointer">
+                            <i data-lucide="video" class="w-4 h-4"></i>
+                            <span>Mở Phòng tập CamAI</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Cột phải (5/12): Nhật ký bữa ăn nhanh (Quick Meal Log) -->
+                <div class="lg:col-span-5 bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-5">
+                            <div>
+                                <h2 class="text-lg font-bold text-slate-900">Nhật ký Bữa ăn</h2>
+                                <p class="text-xs text-slate-500">Cập nhật món ăn Việt Nam phổ biến</p>
+                            </div>
+                            <button onclick="openFoodModal()" class="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer">
+                                <i data-lucide="plus" class="w-4 h-4"></i>
+                                <span>Thêm món</span>
+                            </button>
+                        </div>
+
+                        <!-- Danh sách các bữa ăn -->
+                        <div id="meal-list" class="space-y-3 max-h-[430px] overflow-y-auto pr-1">
+                            <!-- Bữa sáng -->
+                            <div class="p-3.5 rounded-2xl border border-slate-100 bg-slate-50/70 hover:border-emerald-200 transition">
+                                <div class="flex items-center justify-between mb-1">
+                                    <span class="text-[11px] font-bold uppercase tracking-wider text-amber-600 bg-amber-100/70 px-2 py-0.5 rounded-md">Bữa sáng • 07:30</span>
+                                    <span class="text-sm font-extrabold text-slate-800">430 kcal</span>
+                                </div>
+                                <p class="text-sm font-bold text-slate-800">Phở bò tái chín (ít bánh)</p>
+                                <p class="text-xs text-slate-500 mt-0.5">28g Đạm • 48g Tinh bột • 12g Béo</p>
+                            </div>
+
+                            <!-- Bữa trưa -->
+                            <div class="p-3.5 rounded-2xl border border-slate-100 bg-slate-50/70 hover:border-emerald-200 transition">
+                                <div class="flex items-center justify-between mb-1">
+                                    <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-600 bg-emerald-100/70 px-2 py-0.5 rounded-md">Bữa trưa • 12:15</span>
+                                    <span class="text-sm font-extrabold text-slate-800">520 kcal</span>
+                                </div>
+                                <p class="text-sm font-bold text-slate-800">Ức gà áp chảo, cơm gạo lứt & bông cải xanh</p>
+                                <p class="text-xs text-slate-500 mt-0.5">45g Đạm • 55g Tinh bột • 11g Béo</p>
+                            </div>
+
+                            <!-- Bữa xế -->
+                            <div class="p-3.5 rounded-2xl border border-slate-100 bg-slate-50/70 hover:border-emerald-200 transition">
+                                <div class="flex items-center justify-between mb-1">
+                                    <span class="text-[11px] font-bold uppercase tracking-wider text-purple-600 bg-purple-100/70 px-2 py-0.5 rounded-md">Ăn vặt • 15:45</span>
+                                    <span class="text-sm font-extrabold text-slate-800">150 kcal</span>
+                                </div>
+                                <p class="text-sm font-bold text-slate-800">Sữa chua Hy Lạp không đường & Hạt chia</p>
+                                <p class="text-xs text-slate-500 mt-0.5">12g Đạm • 10g Tinh bột • 6g Béo</p>
+                            </div>
+
+                            <!-- Bữa tối -->
+                            <div class="p-3.5 rounded-2xl border border-slate-100 bg-slate-50/70 hover:border-emerald-200 transition">
+                                <div class="flex items-center justify-between mb-1">
+                                    <span class="text-[11px] font-bold uppercase tracking-wider text-blue-600 bg-blue-100/70 px-2 py-0.5 rounded-md">Bữa tối • 19:00</span>
+                                    <span class="text-sm font-extrabold text-slate-800">320 kcal</span>
+                                </div>
+                                <p class="text-sm font-bold text-slate-800">Salad cá hồi áp chảo sốt chanh leo</p>
+                                <p class="text-xs text-slate-500 mt-0.5">23g Đạm • 32g Tinh bột • 13g Béo</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Nút thêm nhanh món mẫu -->
+                    <div class="mt-4 pt-4 border-t border-slate-100">
+                        <p class="text-xs font-semibold text-slate-400 mb-2">Thêm nhanh món mẫu để demo:</p>
+                        <div class="flex flex-wrap gap-2">
+                            <button onclick="quickAddFood('1 quả Chuối chín', 105, 1, 27, 0)" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-500 hover:text-white transition cursor-pointer">+ Chuối (105 kcal)</button>
+                            <button onclick="quickAddFood('1 ly Whey Protein', 130, 25, 3, 2)" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-500 hover:text-white transition cursor-pointer">+ Whey (130 kcal)</button>
+                            <button onclick="quickAddFood('Trà sữa trân châu (50% đường)', 380, 2, 65, 12)" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-orange-500 hover:text-white transition cursor-pointer">+ Trà sữa (380 kcal)</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+
+        <!-- =====================================================================
+             MÀN HÌNH 2: PHÒNG TẬP THÔNG MINH CAMAI STUDIO (DARK MODE)
+        ====================================================================== -->
+        <section id="screen-camai" class="tab-content tab-hidden bg-slate-950 text-white min-h-[calc(100vh-4rem)] py-6">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                
+                <!-- Thanh điều khiển Camera Thật & Demo Thuyết trình -->
+                <div class="mb-5 p-3.5 rounded-2xl bg-slate-900 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex flex-wrap items-center gap-2.5">
+                        <!-- Nút Bật/Tắt Camera Thật -->
+                        <button onclick="toggleRealCamera()" id="btn-toggle-cam" class="px-4 py-2 rounded-xl text-xs font-extrabold bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-slate-950 shadow-md shadow-emerald-500/25 flex items-center gap-2 transition cursor-pointer">
+                            <i data-lucide="camera" class="w-4 h-4"></i>
+                            <span id="btn-toggle-cam-text">Bật Camera Thật</span>
+                        </button>
+                        <!-- Nút Đổi Camera Trước / Sau cho Android & iOS -->
+                        <button onclick="switchCameraFacing()" id="btn-switch-facing" class="hidden px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 items-center gap-1.5 transition cursor-pointer">
+                            <i data-lucide="refresh-ccw" class="w-3.5 h-3.5 text-emerald-400"></i>
+                            <span>Đổi Cam</span>
+                        </button>
+                        <span id="cam-status-badge" class="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-400 border border-slate-700 text-xs font-semibold">
+                            Sẵn sàng
+                        </span>
+                    </div>
+
+                    <!-- Các nút hỗ trợ demo nhanh khi không tiện đứng trước cam -->
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-[11px] font-semibold text-slate-500 hidden sm:inline">Test nhanh:</span>
+                        <button onclick="setPostureState('good')" id="btn-posture-good" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 flex items-center gap-1.5 transition cursor-pointer">
+                            <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+                            <span>Tư thế chuẩn</span>
+                        </button>
+                        <button onclick="setPostureState('error')" id="btn-posture-error" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-rose-500/20 text-rose-400 border border-rose-500/40 flex items-center gap-1.5 transition cursor-pointer">
+                            <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>
+                            <span>Lỗi tư thế</span>
+                        </button>
+                        <button onclick="resetRepCounter()" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center gap-1.5 transition cursor-pointer">
+                            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                            <span>Reset Rep</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Bố cục chính 70% Camera AI (Trái) - 30% Overlay HUD (Phải) -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    
+                    <!-- KHUNG HÌNH CAMERA AI & KHUNG XƯƠNG POSE ESTIMATION (8/12 cột ~ 67-70%) -->
+                    <div class="lg:col-span-8 relative rounded-3xl overflow-hidden bg-slate-900 border-2 border-slate-800 shadow-2xl min-h-[420px] sm:min-h-[540px] flex flex-col justify-between" id="camera-viewport">
+                        
+                        <!-- Đường quét AI Radar -->
+                        <div class="scan-line absolute left-0 right-0 h-0.5 bg-gradient-to-r from-transparent via-emerald-400 to-transparent z-10 pointer-events-none"></div>
+
+                        <!-- Góc trên khung Camera: Trạng thái kết nối AI & Góc độ khớp -->
+                        <div class="relative z-20 p-5 flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2.5 bg-slate-950/80 backdrop-blur-md px-3.5 py-2 rounded-2xl border border-slate-800">
+                                <span id="cam-live-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping"></span>
+                                <span id="cam-engine-label" class="text-xs font-bold tracking-wide text-slate-200">CAM-AI STANDBY • SẴN SÀNG</span>
+                            </div>
+
+                            <div id="live-posture-pill" class="px-4 py-2 rounded-2xl bg-emerald-500/20 backdrop-blur-md border border-emerald-500/40 text-emerald-300 text-xs font-extrabold flex items-center gap-2 transition-all">
+                                <i data-lucide="shield-check" class="w-4 h-4"></i>
+                                <span id="live-posture-text">BẤM "BẬT CAMERA THẬT" ĐỂ BẮT ĐẦU</span>
+                            </div>
+                        </div>
+
+                        <!-- Video Webcam thật (hỗ trợ đầy đủ thuộc tính inline cho Safari iOS) -->
+                        <video id="webcam-video" autoplay playsinline webkit-playsinline muted class="hidden"></video>
+
+                        <!-- Canvas hiển thị hình ảnh Camera thật + Khung xương AI đè lên (giữ đúng tỷ lệ trên iOS/Android) -->
+                        <div class="absolute inset-0 flex items-center justify-center bg-slate-950">
+                            <canvas id="pose-canvas" class="w-full h-full object-cover"></canvas>
+                            
+                            <!-- Màn hình chờ khi chưa bật Camera -->
+                            <div id="camera-placeholder-overlay" class="absolute inset-0 flex flex-col items-center justify-center text-center p-6 bg-slate-900/90 backdrop-blur-sm z-10">
+                                <div class="w-20 h-20 rounded-3xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mb-4">
+                                    <i data-lucide="video" class="w-10 h-10"></i>
+                                </div>
+                                <h3 class="text-xl font-extrabold text-white">Camera đang tắt</h3>
+                                <p class="text-sm text-slate-400 max-w-md mt-2 leading-relaxed">
+                                    Bấm nút <strong class="text-emerald-400">"Bật Camera Thật"</strong> ở phía trên để kích hoạt AI nhận diện chuyển động cơ thể và tự động đếm số lần tập (Reps) của bạn.
+                                </p>
+                                <button onclick="toggleRealCamera()" class="mt-5 px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-extrabold text-sm shadow-lg shadow-emerald-500/25 flex items-center gap-2 transition transform hover:scale-105 cursor-pointer">
+                                    <i data-lucide="camera" class="w-4 h-4"></i>
+                                    <span>Kích hoạt Camera ngay</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Phụ đề Giọng nói AI trực tiếp ở đáy khung hình (AI Voice Subtitle) -->
+                        <div class="relative z-20 p-5">
+                            <div id="voice-subtitle-box" class="max-w-xl mx-auto bg-slate-950/85 backdrop-blur-md border border-emerald-500/40 rounded-2xl p-4 flex items-center gap-4 shadow-xl transition-all duration-300">
+                                <!-- Biểu tượng sóng âm -->
+                                <div class="flex items-center justify-center gap-1 w-10 h-10 rounded-xl bg-emerald-500/20 shrink-0" id="voice-wave-container">
+                                    <span class="voice-bar w-1 bg-emerald-400 rounded-full"></span>
+                                    <span class="voice-bar w-1 bg-emerald-400 rounded-full"></span>
+                                    <span class="voice-bar w-1 bg-emerald-400 rounded-full"></span>
+                                    <span class="voice-bar w-1 bg-emerald-400 rounded-full"></span>
+                                </div>
+                                <div class="flex-1">
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-400" id="voice-coach-label">Trợ lý Giọng nói AI</span>
+                                        <button onclick="toggleVoiceMute()" id="btn-mute-toggle" class="text-xs text-slate-400 hover:text-white flex items-center gap-1 cursor-pointer">
+                                            <i data-lucide="volume-2" class="w-4 h-4 text-emerald-400"></i>
+                                            <span id="mute-label">Bật tiếng</span>
+                                        </button>
+                                    </div>
+                                    <p id="ai-voice-transcript" class="text-sm sm:text-base font-bold text-white mt-0.5">
+                                        "Hãy bật Camera và đứng lùi lại 1.5m để AI nhận diện toàn thân nhé!"
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- BẢNG THÔNG SỐ NỔI OVERLAY HUD (4/12 cột ~ 30-33%) -->
+                    <div class="lg:col-span-4 flex flex-col justify-between gap-5">
+                        
+                        <!-- Chọn bài tập -->
+                        <div class="bg-slate-900 rounded-3xl p-5 border border-slate-800">
+                            <div class="flex items-center justify-between mb-2.5">
+                                <label class="text-xs font-bold uppercase tracking-wider text-slate-400">Bài tập tự động đếm</label>
+                                <span id="rep-stage-badge" class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-800 text-emerald-400">Trạng thái: Sẵn sàng</span>
+                            </div>
+                            <div class="grid grid-cols-3 gap-2">
+                                <button onclick="selectExercise('Squat', 15)" class="ex-btn py-2.5 px-2 rounded-xl text-xs font-bold bg-orange-500 text-white transition cursor-pointer" data-ex="Squat">Squat</button>
+                                <button onclick="selectExercise('Nâng tay', 12)" class="ex-btn py-2.5 px-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition cursor-pointer" data-ex="Nâng tay">Nâng tay</button>
+                                <button onclick="selectExercise('Hít đất', 12)" class="ex-btn py-2.5 px-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition cursor-pointer" data-ex="Hít đất">Hít đất</button>
+                            </div>
+                            <p id="exercise-hint-text" class="text-[11px] text-slate-400 mt-2.5">
+                                💡 <strong>Squat:</strong> Hạ hông để góc đầu gối &lt; 105°, sau đó đứng thẳng dậy (&gt; 155°) để tính 1 Rep.
+                            </p>
+                        </div>
+
+                        <!-- Bộ đếm Rep siêu lớn (Dễ nhìn từ xa 2m) -->
+                        <div class="bg-slate-900 rounded-3xl p-6 border border-slate-800 text-center relative overflow-hidden">
+                            <span id="current-exercise-title" class="text-xs font-extrabold uppercase tracking-widest text-orange-400">ĐỘNG TÁC: SQUAT</span>
+                            <div class="my-3 flex items-baseline justify-center gap-2">
+                                <span id="rep-count" class="text-7xl font-black text-white tracking-tight">0</span>
+                                <span id="rep-target" class="text-2xl font-bold text-slate-500">/ 15</span>
+                            </div>
+                            <p class="text-xs text-slate-400 font-medium">Lần lặp AI tự đếm (Reps)</p>
+
+                            <!-- Thanh tiến trình Rep -->
+                            <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden mt-4">
+                                <div id="rep-progress-bar" class="h-full bg-gradient-to-r from-orange-500 to-amber-400 rounded-full transition-all duration-300" style="width: 0%"></div>
+                            </div>
+                        </div>
+
+                        <!-- Chỉ số độ chuẩn xác & Calo đốt cháy -->
+                        <div class="grid grid-cols-2 gap-4">
+                            <div class="bg-slate-900 rounded-3xl p-5 border border-slate-800">
+                                <span class="text-xs text-slate-400 font-semibold block">Độ chuẩn Form</span>
+                                <span id="form-accuracy-val" class="text-3xl font-extrabold text-emerald-400 mt-1 block">95%</span>
+                                <span class="text-[11px] text-slate-500 mt-1 block">Thời gian thực</span>
+                            </div>
+                            <div class="bg-slate-900 rounded-3xl p-5 border border-slate-800">
+                                <span class="text-xs text-slate-400 font-semibold block">Tiêu hao</span>
+                                <span id="cam-kcal-val" class="text-3xl font-extrabold text-orange-400 mt-1 block">0</span>
+                                <span class="text-[11px] text-slate-500 mt-1 block">kcal đã đốt</span>
+                            </div>
+                        </div>
+
+                        <!-- Nút kết thúc buổi tập chuyển sang Màn hình 3 -->
+                        <button onclick="finishWorkout()" class="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-slate-950 font-extrabold text-base shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 transition transform hover:scale-[1.02] cursor-pointer">
+                            <i data-lucide="flag" class="w-5 h-5"></i>
+                            <span>Kết thúc & Xem Tư vấn AI</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+
+        <!-- =====================================================================
+             MÀN HÌNH 3: BÁO CÁO & TƯ VẤN SAU BUỔI TẬP (POST-WORKOUT AI SUMMARY)
+        ====================================================================== -->
+        <section id="screen-summary" class="tab-content tab-hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+            
+            <!-- Tiêu đề & Huy hiệu hoàn thành -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                <div>
+                    <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold mb-2">
+                        <i data-lucide="award" class="w-4 h-4"></i>
+                        <span>Hoàn thành xuất sắc buổi tập!</span>
+                    </div>
+                    <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900">Báo cáo Phân tích & Tư vấn AI</h1>
+                </div>
+                <button onclick="syncAndBackToDashboard()" class="px-5 py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm flex items-center gap-2 self-start transition cursor-pointer">
+                    <i data-lucide="refresh-cw" class="w-4 h-4 text-emerald-400"></i>
+                    <span>Đồng bộ Calo về Dashboard</span>
+                </button>
+            </div>
+
+            <!-- 3 Thẻ Thành tích tổng quan -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-5 mb-6">
+                <div class="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm flex items-center gap-4">
+                    <div class="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                        <i data-lucide="clock" class="w-7 h-7"></i>
+                    </div>
+                    <div>
+                        <p class="text-xs font-semibold text-slate-500">Tổng thời gian tập</p>
+                        <p class="text-2xl font-extrabold text-slate-900">18 phút 20 giây</p>
+                        <p class="text-xs text-emerald-600 font-semibold mt-0.5">Vượt 15% mục tiêu</p>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm flex items-center gap-4">
+                    <div class="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                        <i data-lucide="check-square" class="w-7 h-7"></i>
+                    </div>
+                    <div>
+                        <p class="text-xs font-semibold text-slate-500">Độ chuẩn xác trung bình</p>
+                        <p id="summary-avg-accuracy" class="text-2xl font-extrabold text-slate-900">91%</p>
+                        <p id="summary-reps-meta" class="text-xs text-emerald-600 font-semibold mt-0.5">45 Reps hoàn thành</p>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm flex items-center gap-4">
+                    <div class="w-14 h-14 rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
+                        <i data-lucide="flame" class="w-7 h-7"></i>
+                    </div>
+                    <div>
+                        <p class="text-xs font-semibold text-slate-500">Năng lượng tiêu thụ</p>
+                        <p id="summary-kcal-burned" class="text-2xl font-extrabold text-orange-600">185 kcal</p>
+                        <p class="text-xs text-slate-500 font-semibold mt-0.5">Đã cộng vào quỹ Calo</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Chi tiết phân tích lỗi sai tư thế & Đề xuất dinh dưỡng -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                
+                <!-- Phân tích lỗi sai từng động tác (7/12 cột) -->
+                <div class="lg:col-span-7 bg-white rounded-3xl p-6 sm:p-7 border border-slate-200/80 shadow-sm">
+                    <h2 class="text-lg font-bold text-slate-900 mb-1">Phân tích Tư thế từ CamAI</h2>
+                    <p class="text-xs text-slate-500 mb-5">Hệ thống phát hiện điểm mạnh và khoảnh khắc cần cải thiện</p>
+
+                    <div class="space-y-4">
+                        <!-- Động tác 1: Squat -->
+                        <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/70">
+                            <div class="flex items-center justify-between mb-2">
+                                <div class="flex items-center gap-2">
+                                    <span class="font-bold text-slate-900">1. Squat (15 reps)</span>
+                                    <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-700">88% chuẩn</span>
+                                </div>
+                                <span class="text-xs font-semibold text-slate-400">Hiệp 1 & 2</span>
+                            </div>
+                            <p class="text-xs text-slate-600 leading-relaxed">
+                                <strong class="text-rose-600">Lưu ý cần sửa:</strong> Ở 3 lần lặp cuối, phần lưng trên hơi đổ về trước (góc nghiêng 42° thay vì 30°) và đầu gối có xu hướng chụm nhẹ vào trong do mỏi cơ.
+                            </p>
+                            <!-- Minh họa trực quan góc độ -->
+                            <div class="mt-3 p-3 rounded-xl bg-white border border-slate-200 flex items-center justify-between text-xs">
+                                <div class="flex items-center gap-2">
+                                    <span class="w-3 h-3 rounded-full bg-rose-500"></span>
+                                    <span class="text-slate-600">Góc lưng thực tế: <strong>42°</strong></span>
+                                </div>
+                                <i data-lucide="arrow-right" class="w-4 h-4 text-slate-400"></i>
+                                <div class="flex items-center gap-2">
+                                    <span class="w-3 h-3 rounded-full bg-emerald-500"></span>
+                                    <span class="text-slate-600">Góc lý tưởng AI: <strong>28° - 32°</strong></span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Động tác 2: Plank -->
+                        <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/70">
+                            <div class="flex items-center justify-between mb-2">
+                                <div class="flex items-center gap-2">
+                                    <span class="font-bold text-slate-900">2. Plank (60 giây)</span>
+                                    <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700">96% chuẩn</span>
+                                </div>
+                                <span class="text-xs font-semibold text-slate-400">Điểm mạnh</span>
+                            </div>
+                            <p class="text-xs text-slate-600 leading-relaxed">
+                                <strong class="text-emerald-600">Nhận xét AI:</strong> Đường thẳng từ vai - hông - gót chân được duy trì cực kỳ ổn định suốt 60 giây. Cơ bụng siết tốt, không bị võng thắt lưng.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tư vấn Dinh dưỡng & Phục hồi cá nhân hóa (5/12 cột) -->
+                <div class="lg:col-span-5 flex flex-col gap-6">
+                    <!-- Gợi ý thực đơn sau tập -->
+                    <div class="bg-gradient-to-br from-emerald-600 to-teal-700 rounded-3xl p-6 text-white shadow-md">
+                        <div class="flex items-center gap-2 text-emerald-200 text-xs font-bold uppercase tracking-wider mb-2">
+                            <i data-lucide="utensils-crossed" class="w-4 h-4"></i>
+                            <span>Tư vấn Dinh dưỡng Sau tập</span>
+                        </div>
+                        <h3 class="text-lg font-bold">Bữa phụ phục hồi cơ (Trong 45 phút tới)</h3>
+                        <p class="text-xs text-emerald-100 mt-1 leading-relaxed">
+                            Dựa trên mục tiêu <strong>Giảm cân lành mạnh</strong> và 185 kcal vừa đốt cháy, AI đề xuất thực đơn giàu đạm, ít tinh bột nhanh:
+                        </p>
+                        <div class="mt-4 p-3.5 rounded-2xl bg-white/10 backdrop-blur-sm border border-white/20 space-y-2 text-xs">
+                            <div class="flex justify-between font-bold">
+                                <span>• 2 quả trứng gà luộc + 1 lát bánh mì đen</span>
+                                <span>220 kcal</span>
+                            </div>
+                            <div class="flex justify-between text-emerald-100">
+                                <span>• Tỷ lệ dinh dưỡng:</span>
+                                <span>18g Đạm • 16g Tinh bột • 9g Béo</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Gợi ý giãn cơ phục hồi -->
+                    <div class="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm">
+                        <div class="flex items-center gap-2 text-orange-600 text-xs font-bold uppercase tracking-wider mb-2">
+                            <i data-lucide="heart-pulse" class="w-4 h-4"></i>
+                            <span>Bài giãn cơ khuyến nghị (3 phút)</span>
+                        </div>
+                        <h3 class="text-base font-bold text-slate-900">Giãn cơ đùi trước & Lưng dưới</h3>
+                        <p class="text-xs text-slate-600 mt-1 leading-relaxed">
+                            Giúp giảm căng cứng cơ bắp sau bài tập Squat và cải thiện độ linh hoạt khớp háng cho buổi tập ngày mai.
+                        </p>
+                        <button onclick="switchTab('camai')" class="mt-4 w-full py-2.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-700 font-bold text-xs transition cursor-pointer">
+                            Tập giãn cơ cùng CamAI ngay →
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+    </main>
+
+    <!-- MODAL THÊM MÓN ĂN (CHO MÀN HÌNH 1) -->
+    <div id="food-modal" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm hidden items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-bold text-slate-900">Thêm món ăn vào Nhật ký</h3>
+                <button onclick="closeFoodModal()" class="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100 cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="space-y-3">
+                <div>
+                    <label class="text-xs font-bold text-slate-600 block mb-1">Tên món ăn</label>
+                    <input type="text" id="input-food-name" placeholder="Ví dụ: Cơm tấm sườn bì" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-emerald-500">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="text-xs font-bold text-slate-600 block mb-1">Lượng Calo (kcal)</label>
+                        <input type="number" id="input-food-kcal" placeholder="350" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-emerald-500">
+                    </div>
+                    <div>
+                        <label class="text-xs font-bold text-slate-600 block mb-1">Bữa ăn</label>
+                        <select id="input-food-meal" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-emerald-500">
+                            <option value="Bữa sáng">Bữa sáng</option>
+                            <option value="Bữa trưa">Bữa trưa</option>
+                            <option value="Bữa tối" selected>Bữa tối</option>
+                            <option value="Ăn vặt">Ăn vặt</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-3 gap-2">
+                    <div>
+                        <label class="text-[11px] font-bold text-slate-500 block mb-1">Đạm (g)</label>
+                        <input type="number" id="input-food-p" value="20" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">
+                    </div>
+                    <div>
+                        <label class="text-[11px] font-bold text-slate-500 block mb-1">Tinh bột (g)</label>
+                        <input type="number" id="input-food-c" value="40" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">
+                    </div>
+                    <div>
+                        <label class="text-[11px] font-bold text-slate-500 block mb-1">Chất béo (g)</label>
+                        <input type="number" id="input-food-f" value="10" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">
+                    </div>
+                </div>
+            </div>
+            <div class="mt-6 flex gap-2">
+                <button onclick="closeFoodModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-sm cursor-pointer">Hủy</button>
+                <button onclick="submitCustomFood()" class="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-sm cursor-pointer">Lưu món ăn</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL MÃ QR DEMO LỚP HỌC (CHO IOS & ANDROID) -->
+    <div id="qr-modal" class="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm hidden items-center justify-center p-3 sm:p-4" onclick="if(event.target === this) closeQrModal()">
+        <div id="qr-modal-card" class="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-100 max-h-[92vh] overflow-y-auto transition-all">
+            <div class="flex items-start justify-between gap-3 mb-4">
+                <div>
+                    <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold mb-1.5">
+                        <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+                        <span>iOS & Android</span>
+                    </div>
+                    <h3 class="text-lg sm:text-xl font-extrabold text-slate-900">Quét mã QR để mở FitAI</h3>
+                    <p class="text-xs text-slate-500 mt-0.5">Mở Camera điện thoại (iPhone / Android) hoặc Zalo để quét</p>
+                </div>
+                <button onclick="closeQrModal()" class="p-2 rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer shrink-0">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Cảnh báo nếu đang mở bằng file:// hoặc localhost -->
+            <div id="qr-local-warning" class="hidden mb-4 p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed">
+                <div class="flex items-start gap-2">
+                    <i data-lucide="alert-circle" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5"></i>
+                    <div>
+                        <p class="font-bold">Lưu ý khi chia sẻ trên lớp:</p>
+                        <p class="mt-0.5">Bạn đang mở file nội bộ (<code id="qr-warning-scheme" class="px-1 py-0.5 bg-amber-100 rounded font-mono text-[11px]">file://</code>) nên điện thoại chưa truy cập trực tiếp được. Hãy dán link HTTPS công khai (Netlify, GitHub Pages...) hoặc chạy file <strong>chay_demo_qr.py</strong> để lấy link Wi-Fi lớp học.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Khung chứa mã QR -->
+            <div class="bg-slate-50 border-2 border-dashed border-slate-200 rounded-3xl p-4 sm:p-5 flex flex-col items-center justify-center">
+                <div id="qr-canvas-container" class="bg-white p-3 sm:p-4 rounded-2xl shadow-sm border border-slate-100 flex items-center justify-center min-w-[216px] min-h-[216px]"></div>
+                <p id="qr-url-preview" class="mt-3 text-[11px] font-mono text-slate-500 text-center break-all max-w-full"></p>
+            </div>
+
+            <!-- Nút phóng to (cho máy chiếu) & Sao chép -->
+            <div class="mt-4 grid grid-cols-2 gap-2.5">
+                <button onclick="copyDemoUrl()" class="py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer">
+                    <i data-lucide="copy" class="w-4 h-4"></i>
+                    <span>Sao chép link</span>
+                </button>
+                <button onclick="toggleQrFullscreen()" id="btn-qr-expand" class="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer">
+                    <i data-lucide="maximize-2" class="w-4 h-4"></i>
+                    <span id="qr-expand-label">Phóng to chiếu</span>
+                </button>
+            </div>
+
+            <!-- Ô dán link tùy chỉnh (khi thuyết trình viên host lên Netlify/Vercel/Tunnel) -->
+            <div id="qr-custom-url-box" class="mt-4 pt-4 border-t border-slate-100">
+                <label for="qr-url-input" class="text-[11px] font-bold text-slate-500 block mb-1.5">Đổi đường dẫn mã QR (tùy chọn):</label>
+                <div class="flex gap-2">
+                    <input type="url" id="qr-url-input" placeholder="https://ten-demo.netlify.app" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:border-emerald-500">
+                    <button onclick="applyCustomQrUrl()" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shrink-0 cursor-pointer">Tạo lại</button>
+                </div>
+                <p class="text-[11px] text-slate-400 mt-2 leading-relaxed">
+                    💡 Mẹo: Để tính năng <strong>Camera AI (Tab 2)</strong> hoạt động trên Safari iOS & Chrome Android, hãy dùng link <strong>https://</strong>. Giao diện Tổng quan & Tư vấn chạy tốt trên cả Wi-Fi nội bộ.
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- THANH ĐIỀU HƯỚNG DƯỚI ĐÁY CHO ĐIỆN THOẠI IOS & ANDROID -->
+    <nav id="mobile-bottom-nav" class="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 safe-bottom transition-colors duration-300">
+        <div class="grid grid-cols-3 h-16 max-w-md mx-auto">
+            <button onclick="switchTab('dashboard')" id="mobile-tab-dashboard" class="mobile-nav-btn flex flex-col items-center justify-center gap-1 text-emerald-600 font-bold text-[11px] cursor-pointer">
+                <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
+                <span>Tổng quan</span>
+            </button>
+            <button onclick="switchTab('camai')" id="mobile-tab-camai" class="mobile-nav-btn flex flex-col items-center justify-center gap-1 text-slate-500 font-semibold text-[11px] cursor-pointer">
+                <i data-lucide="scan-face" class="w-5 h-5"></i>
+                <span>CamAI</span>
+            </button>
+            <button onclick="switchTab('summary')" id="mobile-tab-summary" class="mobile-nav-btn flex flex-col items-center justify-center gap-1 text-slate-500 font-semibold text-[11px] cursor-pointer">
+                <i data-lucide="sparkles" class="w-5 h-5"></i>
+                <span>Tư vấn</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- Thông báo Toast nổi góc màn hình (nâng cao hơn trên mobile để không đè thanh điều hướng) -->
+    <div id="toast-notification" class="fixed bottom-20 md:bottom-5 left-4 right-4 md:left-auto md:right-5 z-50 bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-xl border border-slate-700 flex items-center gap-2.5 text-xs font-bold transform translate-y-24 opacity-0 transition-all duration-300 pointer-events-none justify-center md:justify-start">
+        <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+        <span id="toast-text">Đã cập nhật dữ liệu!</span>
+    </div>
+
+    <!-- JAVASCRIPT XỬ LÝ TƯƠNG TÁC & MÔ PHỎNG CAM-AI -->
+    <script>
+        // Khởi tạo biểu tượng Lucide
+        lucide.createIcons();
+
+        // ==================== 1. QUẢN LÝ TRẠNG THÁI CHUNG ====================
+        let state = {
+            currentTab: 'dashboard',
+            goalMode: 'lose', // 'lose' | 'maintain' | 'gain'
+            tdeeBase: 2154,
+            targetKcal: 1654,
+            foodKcal: 1420,
+            burnedKcal: 320,
+            protein: 108,
+            carbs: 145,
+            fat: 42,
+            targetProtein: 130,
+            targetCarbs: 190,
+            targetFat: 55,
+            // Trạng thái CamAI & Nhận diện thực tế
+            exercise: 'Squat',
+            reps: 0,
+            targetReps: 15,
+            posture: 'good', // 'good' hoặc 'error'
+            camBurned: 0,
+            isMuted: false,
+            isCameraOn: false,
+            repStage: 'up', // 'up' (đứng/mở) -> 'down' (hạ/gập) -> 'up' (+1 rep)
+            lastWarningTime: 0,
+            workoutSynced: false
+        };
+
+        let mediaStream = null;
+        let poseDetector = null;
+        let detectionLoopId = null;
+        let isProcessingFrame = false;
+        let currentFacingMode = 'user'; // 'user' (cam trước) | 'environment' (cam sau)
+        let audioUnlocked = false;
+
+        // Mở khóa âm thanh trên Safari iOS & Chrome Android khi người dùng chạm nút lần đầu
+        function unlockMobileAudio() {
+            if (audioUnlocked || !('speechSynthesis' in window)) return;
+            try {
+                const silentUtterance = new SpeechSynthesisUtterance('');
+                silentUtterance.volume = 0;
+                window.speechSynthesis.speak(silentUtterance);
+                audioUnlocked = true;
+            } catch (e) {}
+        }
+
+        // ==================== TIỆN ÍCH CHUYỂN TAB & THÔNG BÁO ====================
+        function switchTab(tabId) {
+            state.currentTab = tabId;
+
+            // Ẩn tất cả các màn hình và kích hoạt màn hình được chọn
+            document.querySelectorAll('.tab-content').forEach(el => {
+                el.classList.remove('tab-active');
+                el.classList.add('tab-hidden');
+            });
+            const targetScreen = document.getElementById(`screen-${tabId}`);
+            if (targetScreen) {
+                targetScreen.classList.remove('tab-hidden');
+                targetScreen.classList.add('tab-active');
+            }
+
+            // Cập nhật trạng thái nút điều hướng trên Header & Mobile Bottom Nav
+            const navbar = document.getElementById('main-navbar');
+            const brandText = document.getElementById('nav-brand-text');
+            const pillsContainer = document.getElementById('nav-pills-container');
+            const userSub = document.getElementById('nav-user-sub');
+            const userName = document.getElementById('nav-user-name');
+            const userWrapper = document.getElementById('nav-user-wrapper');
+            const mobileNav = document.getElementById('mobile-bottom-nav');
+            const btnQr = document.getElementById('btn-open-qr');
+
+            const activeBtn = document.getElementById(`btn-tab-${tabId}`);
+            const activeMobileBtn = document.getElementById(`mobile-tab-${tabId}`);
+
+            if (tabId === 'camai') {
+                // Chuyển sang Dark Mode trên Header & Bottom Nav khi vào Phòng tập CamAI
+                navbar.className = 'sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 transition-colors duration-300';
+                brandText.className = 'font-heading font-extrabold text-lg sm:text-xl tracking-tight text-white';
+                pillsContainer.className = 'hidden md:flex items-center gap-1.5 sm:gap-2 bg-slate-800 p-1 rounded-2xl border border-slate-700';
+                userSub.className = 'text-xs font-medium text-slate-400';
+                userName.className = 'text-sm font-bold text-slate-100';
+                if (userWrapper) userWrapper.className = 'hidden lg:flex items-center gap-3 pl-2 border-l border-slate-700';
+                if (btnQr) btnQr.className = 'flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 text-xs font-bold shadow-sm transition cursor-pointer';
+                if (mobileNav) mobileNav.className = 'md:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 safe-bottom transition-colors duration-300';
+
+                document.querySelectorAll('.nav-pill').forEach(btn => {
+                    btn.className = 'nav-pill flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all text-slate-400 hover:text-white cursor-pointer';
+                });
+                if (activeBtn) {
+                    activeBtn.className = 'nav-pill flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all bg-orange-500 text-white shadow-sm cursor-pointer';
+                }
+
+                document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
+                    btn.className = 'mobile-nav-btn flex flex-col items-center justify-center gap-1 text-slate-400 font-semibold text-[11px] cursor-pointer';
+                });
+                if (activeMobileBtn) {
+                    activeMobileBtn.className = 'mobile-nav-btn flex flex-col items-center justify-center gap-1 text-orange-400 font-bold text-[11px] cursor-pointer';
+                }
+                setTimeout(resizeCanvas, 50);
+            } else {
+                // Light Mode cho Dashboard & Summary
+                navbar.className = 'sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200 transition-colors duration-300';
+                brandText.className = 'font-heading font-extrabold text-lg sm:text-xl tracking-tight text-slate-900';
+                pillsContainer.className = 'hidden md:flex items-center gap-1.5 sm:gap-2 bg-slate-100 p-1 rounded-2xl border border-slate-200/80';
+                userSub.className = 'text-xs font-medium text-slate-500';
+                userName.className = 'text-sm font-bold text-slate-800';
+                if (userWrapper) userWrapper.className = 'hidden lg:flex items-center gap-3 pl-2 border-l border-slate-200';
+                if (btnQr) btnQr.className = 'flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition cursor-pointer';
+                if (mobileNav) mobileNav.className = 'md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 safe-bottom transition-colors duration-300';
+
+                document.querySelectorAll('.nav-pill').forEach(btn => {
+                    btn.className = 'nav-pill flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all text-slate-600 hover:text-slate-900 cursor-pointer';
+                });
+                if (activeBtn) {
+                    activeBtn.className = 'nav-pill flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all bg-white text-emerald-600 shadow-sm cursor-pointer';
+                }
+
+                document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
+                    btn.className = 'mobile-nav-btn flex flex-col items-center justify-center gap-1 text-slate-500 font-semibold text-[11px] cursor-pointer';
+                });
+                if (activeMobileBtn) {
+                    activeMobileBtn.className = 'mobile-nav-btn flex flex-col items-center justify-center gap-1 text-emerald-600 font-bold text-[11px] cursor-pointer';
+                }
+            }
+
+            // Cuộn về đầu trang khi chuyển tab trên điện thoại
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        let toastTimeout = null;
+        function showToast(message) {
+            const toast = document.getElementById('toast-notification');
+            const toastText = document.getElementById('toast-text');
+            if (!toast || !toastText) return;
+
+            toastText.innerText = message;
+            toast.classList.remove('translate-y-24', 'opacity-0');
+            toast.classList.add('translate-y-0', 'opacity-100');
+
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.remove('translate-y-0', 'opacity-100');
+                toast.classList.add('translate-y-24', 'opacity-0');
+            }, 3000);
+        }
+
+        // ==================== 2. LOGIC MÀN HÌNH 1: DASHBOARD & THUẬT TOÁN KCAL ====================
+        /**
+         * Thuật toán tính BMI, BMR (Mifflin-St Jeor) và TDEE
+         * - Nam: BMR = (10 × cân nặng) + (6.25 × chiều cao) − (5 × tuổi) + 5
+         * - Nữ:  BMR = (10 × cân nặng) + (6.25 × chiều cao) − (5 × tuổi) − 161
+         * - TDEE = BMR × Hệ số mức độ vận động
+         */
+        function calculateHealthMetrics(notify = false) {
+            const gender = document.getElementById('body-gender').value;
+            const age = Math.max(12, Math.min(90, parseFloat(document.getElementById('body-age').value) || 24));
+            const height = Math.max(120, Math.min(220, parseFloat(document.getElementById('body-height').value) || 165));
+            const weight = Math.max(30, Math.min(200, parseFloat(document.getElementById('body-weight').value) || 62.5));
+            const activity = parseFloat(document.getElementById('body-activity').value) || 1.55;
+
+            // 1. Tính chỉ số BMI = weight / (height_m)^2
+            const heightM = height / 100;
+            const bmi = weight / (heightM * heightM);
+            let bmiStatus = 'Bình thường';
+            let bmiClass = 'px-3 py-1 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200';
+
+            if (bmi < 18.5) {
+                bmiStatus = 'Thiếu cân';
+                bmiClass = 'px-3 py-1 rounded-xl text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200';
+            } else if (bmi >= 23 && bmi < 25) {
+                bmiStatus = 'Thừa cân nhẹ';
+                bmiClass = 'px-3 py-1 rounded-xl text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200';
+            } else if (bmi >= 25) {
+                bmiStatus = 'Thừa cân / Béo phì';
+                bmiClass = 'px-3 py-1 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200';
+            }
+
+            const bmiBadge = document.getElementById('bmi-badge');
+            bmiBadge.innerText = `BMI: ${bmi.toFixed(1)} (${bmiStatus})`;
+            bmiBadge.className = bmiClass;
+
+            // 2. Tính BMR theo công thức Mifflin-St Jeor
+            const genderOffset = gender === 'male' ? 5 : -161;
+            const bmr = Math.round((10 * weight) + (6.25 * height) - (5 * age) + genderOffset);
+
+            // 3. Tính TDEE duy trì cân nặng
+            const tdee = Math.round(bmr * activity);
+            state.tdeeBase = tdee;
+
+            document.getElementById('bmr-val').innerText = `${bmr.toLocaleString()} kcal/ngày`;
+            document.getElementById('tdee-base-badge').innerText = `TDEE: ${tdee.toLocaleString()} kcal`;
+            document.getElementById('nav-user-name').innerText = `Minh Anh • ${weight.toFixed(1)} kg`;
+
+            // 4. Điều chỉnh Kcal mục tiêu & Macros theo chế độ đang chọn
+            const formulaNote = document.getElementById('goal-formula-note');
+            if (state.goalMode === 'lose') {
+                state.targetKcal = Math.max(1200, tdee - 500);
+                formulaNote.innerText = `Mục tiêu Giảm cân = TDEE (${tdee.toLocaleString()}) - 500 kcal`;
+                // Tỷ lệ Macros giảm mỡ giữ cơ: 30% Đạm - 40% Tinh bột - 30% Béo
+                state.targetProtein = Math.round((state.targetKcal * 0.30) / 4);
+                state.targetCarbs = Math.round((state.targetKcal * 0.40) / 4);
+                state.targetFat = Math.round((state.targetKcal * 0.30) / 9);
+            } else if (state.goalMode === 'maintain') {
+                state.targetKcal = tdee;
+                formulaNote.innerText = `Mục tiêu Duy trì sức khỏe = 100% TDEE (${tdee.toLocaleString()} kcal)`;
+                // Tỷ lệ Macros cân bằng: 25% Đạm - 50% Tinh bột - 25% Béo
+                state.targetProtein = Math.round((state.targetKcal * 0.25) / 4);
+                state.targetCarbs = Math.round((state.targetKcal * 0.50) / 4);
+                state.targetFat = Math.round((state.targetKcal * 0.25) / 9);
+            } else {
+                state.targetKcal = tdee + 300;
+                formulaNote.innerText = `Mục tiêu Tăng cơ = TDEE (${tdee.toLocaleString()}) + 300 kcal`;
+                // Tỷ lệ Macros tăng cơ: 30% Đạm - 45% Tinh bột - 25% Béo
+                state.targetProtein = Math.round((state.targetKcal * 0.30) / 4);
+                state.targetCarbs = Math.round((state.targetKcal * 0.45) / 4);
+                state.targetFat = Math.round((state.targetKcal * 0.25) / 9);
+            }
+
+            updateDashboardUI();
+            if (notify) {
+                showToast(`Đã tính lại TDEE: ${tdee.toLocaleString()} kcal • Mục tiêu: ${state.targetKcal.toLocaleString()} kcal`);
+            }
+        }
+
+        function updateDashboardUI() {
+            const remaining = Math.max(0, state.targetKcal - state.foodKcal + state.burnedKcal);
+            document.getElementById('kcal-target').innerText = `${state.targetKcal.toLocaleString()} kcal`;
+            document.getElementById('kcal-food').innerText = `${state.foodKcal.toLocaleString()} kcal`;
+            document.getElementById('kcal-burned').innerText = `+${state.burnedKcal.toLocaleString()} kcal`;
+            document.getElementById('kcal-remaining').innerText = remaining.toLocaleString();
+
+            // Cập nhật vòng tròn SVG (chu vi = 2 * pi * 82 ≈ 515.22)
+            const circumference = 515.22;
+            const netConsumed = Math.max(0, state.foodKcal - state.burnedKcal);
+            const ratio = Math.min(1, netConsumed / state.targetKcal);
+            const offset = circumference - (ratio * circumference);
+            const ring = document.getElementById('kcal-ring-progress');
+            ring.style.strokeDashoffset = offset;
+            ring.style.stroke = ratio > 1 ? '#F97316' : '#10B981';
+
+            // Cập nhật Macros (đã nạp & mục tiêu động theo TDEE)
+            document.getElementById('macro-protein').innerText = state.protein;
+            document.getElementById('target-protein').innerText = state.targetProtein;
+            document.getElementById('macro-carbs').innerText = state.carbs;
+            document.getElementById('target-carbs').innerText = state.targetCarbs;
+            document.getElementById('macro-fat').innerText = state.fat;
+            document.getElementById('target-fat').innerText = state.targetFat;
+
+            document.getElementById('bar-protein').style.width = `${Math.min(100, (state.protein / state.targetProtein) * 100)}%`;
+            document.getElementById('bar-carbs').style.width = `${Math.min(100, (state.carbs / state.targetCarbs) * 100)}%`;
+            document.getElementById('bar-fat').style.width = `${Math.min(100, (state.fat / state.targetFat) * 100)}%`;
+        }
+
+        function setGoal(goalType) {
+            state.goalMode = goalType;
+            document.querySelectorAll('.goal-btn').forEach(b => {
+                b.className = 'goal-btn px-3 py-1.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition';
+            });
+            const activeGoalBtn = document.getElementById(`goal-${goalType}`);
+            activeGoalBtn.className = 'goal-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500 text-white transition';
+
+            const badge = document.getElementById('goal-badge');
+            const navSub = document.getElementById('nav-user-sub');
+
+            if (goalType === 'lose') {
+                badge.innerText = 'Thâm hụt -500 kcal/ngày';
+                navSub.innerText = 'Mục tiêu: Giảm cân lành mạnh';
+            } else if (goalType === 'maintain') {
+                badge.innerText = 'Cân bằng 0 kcal/ngày';
+                navSub.innerText = 'Mục tiêu: Duy trì sức khỏe';
+            } else {
+                badge.innerText = 'Dư thừa +300 kcal/ngày';
+                navSub.innerText = 'Mục tiêu: Tăng cơ bắp';
+            }
+            calculateHealthMetrics(true);
+        }
+
+        // Quản lý Modal thêm món ăn & Nhật ký bữa ăn
+        function openFoodModal() {
+            const modal = document.getElementById('food-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeFoodModal() {
+            const modal = document.getElementById('food-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function quickAddFood(name, kcal, p, c, f, mealLabel = 'Ăn vặt') {
+            state.foodKcal += kcal;
+            state.protein += p;
+            state.carbs += c;
+            state.fat += f;
+
+            const mealList = document.getElementById('meal-list');
+            const now = new Date();
+            const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+            const card = document.createElement('div');
+            card.className = 'p-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/40 transition';
+            card.innerHTML = `
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md">${mealLabel} • ${timeStr}</span>
+                    <span class="text-sm font-extrabold text-slate-800">${kcal} kcal</span>
+                </div>
+                <p class="text-sm font-bold text-slate-800">${name}</p>
+                <p class="text-xs text-slate-500 mt-0.5">${p}g Đạm • ${c}g Tinh bột • ${f}g Béo</p>
+            `;
+            mealList.prepend(card);
+
+            updateDashboardUI();
+            showToast(`Đã thêm "${name}" (+${kcal} kcal)`);
+        }
+
+        function submitCustomFood() {
+            const name = document.getElementById('input-food-name').value.trim() || 'Món ăn tự chọn';
+            const kcal = Math.max(0, parseInt(document.getElementById('input-food-kcal').value) || 250);
+            const meal = document.getElementById('input-food-meal').value;
+            const p = Math.max(0, parseInt(document.getElementById('input-food-p').value) || 0);
+            const c = Math.max(0, parseInt(document.getElementById('input-food-c').value) || 0);
+            const f = Math.max(0, parseInt(document.getElementById('input-food-f').value) || 0);
+
+            quickAddFood(name, kcal, p, c, f, meal);
+            document.getElementById('input-food-name').value = '';
+            document.getElementById('input-food-kcal').value = '';
+            closeFoodModal();
+        }
+
+        // ==================== 3. LOGIC MÀN HÌNH 2: PHÒNG TẬP CAM-AI ====================
+        function speakVietnamese(text) {
+            if (state.isMuted || !('speechSynthesis' in window)) return;
+            try {
+                window.speechSynthesis.cancel();
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'vi-VN';
+                utterance.rate = 1.05;
+                // Chọn giọng tiếng Việt nếu thiết bị Android/iOS có cài đặt sẵn
+                const voices = window.speechSynthesis.getVoices();
+                const viVoice = voices.find(v => v.lang && v.lang.toLowerCase().includes('vi'));
+                if (viVoice) utterance.voice = viVoice;
+                window.speechSynthesis.speak(utterance);
+            } catch (e) {
+                // Bỏ qua nếu trình duyệt chặn autoplay âm thanh
+            }
+        }
+
+        function toggleVoiceMute() {
+            state.isMuted = !state.isMuted;
+            const label = document.getElementById('mute-label');
+            const waveContainer = document.getElementById('voice-wave-container');
+            if (state.isMuted) {
+                label.innerText = 'Đã tắt tiếng';
+                waveContainer.classList.add('opacity-40');
+                if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+            } else {
+                label.innerText = 'Bật tiếng';
+                waveContainer.classList.remove('opacity-40');
+                showToast('Đã bật giọng nói huấn luyện viên AI');
+            }
+        }
+
+        function setPostureState(mode) {
+            state.posture = mode;
+            const pill = document.getElementById('live-posture-pill');
+            const pillText = document.getElementById('live-posture-text');
+            const subBox = document.getElementById('voice-subtitle-box');
+            const coachLabel = document.getElementById('voice-coach-label');
+            const transcript = document.getElementById('ai-voice-transcript');
+            const accuracyEl = document.getElementById('form-accuracy-val');
+            const btnGood = document.getElementById('btn-posture-good');
+            const btnError = document.getElementById('btn-posture-error');
+
+            if (mode === 'good') {
+                pill.className = 'px-4 py-2 rounded-2xl bg-emerald-500/20 backdrop-blur-md border border-emerald-500/40 text-emerald-300 text-xs font-extrabold flex items-center gap-2 transition-all';
+                pillText.innerText = 'TƯ THẾ CHUẨN • GÓC GỐI 92°';
+                subBox.className = 'max-w-xl mx-auto bg-slate-950/85 backdrop-blur-md border border-emerald-500/40 rounded-2xl p-4 flex items-center gap-4 shadow-xl transition-all duration-300';
+                coachLabel.className = 'text-[11px] font-bold uppercase tracking-wider text-emerald-400';
+                transcript.innerText = '"Tuyệt vời! Giữ thẳng lưng và hạ hông sâu thêm một chút nữa."';
+                accuracyEl.innerText = '94%';
+                accuracyEl.className = 'text-3xl font-extrabold text-emerald-400 mt-1 block';
+
+                btnGood.className = 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20 flex items-center gap-1.5 transition cursor-pointer';
+                btnError.className = 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-rose-500/20 text-rose-400 border border-rose-500/40 flex items-center gap-1.5 transition cursor-pointer';
+                speakVietnamese('Tuyệt vời! Giữ thẳng lưng và tiếp tục nhịp độ này.');
+            } else {
+                pill.className = 'px-4 py-2 rounded-2xl bg-rose-500/25 backdrop-blur-md border border-rose-500/60 text-rose-300 text-xs font-extrabold flex items-center gap-2 transition-all animate-pulse';
+                pillText.innerText = 'CẢNH BÁO • LƯNG ĐANG BỊ CONG (42°)';
+                subBox.className = 'max-w-xl mx-auto bg-slate-950/90 backdrop-blur-md border border-rose-500/60 rounded-2xl p-4 flex items-center gap-4 shadow-xl transition-all duration-300';
+                coachLabel.className = 'text-[11px] font-bold uppercase tracking-wider text-rose-400';
+                transcript.innerText = '"Chú ý! Mở rộng ngực, giữ thẳng cột sống và đẩy hông ra sau!"';
+                accuracyEl.innerText = '68%';
+                accuracyEl.className = 'text-3xl font-extrabold text-rose-400 mt-1 block';
+
+                btnGood.className = 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center gap-1.5 transition cursor-pointer';
+                btnError.className = 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-rose-500 text-white shadow-md shadow-rose-500/30 flex items-center gap-1.5 transition cursor-pointer';
+                speakVietnamese('Chú ý! Giữ thẳng lưng và đẩy hông ra sau.');
+            }
+        }
+
+        function selectExercise(name, target) {
+            state.exercise = name;
+            state.targetReps = target;
+            state.reps = 0;
+            state.repStage = 'up';
+
+            document.querySelectorAll('.ex-btn').forEach(btn => {
+                if (btn.dataset.ex === name) {
+                    btn.className = 'ex-btn py-2.5 px-2 rounded-xl text-xs font-bold bg-orange-500 text-white transition cursor-pointer';
+                } else {
+                    btn.className = 'ex-btn py-2.5 px-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition cursor-pointer';
+                }
+            });
+
+            const hintEl = document.getElementById('exercise-hint-text');
+            if (name === 'Squat') {
+                hintEl.innerHTML = '💡 <strong>Squat:</strong> Hạ hông để góc đầu gối &lt; 105°, sau đó đứng thẳng dậy (&gt; 155°) để tính 1 Rep.';
+            } else if (name === 'Nâng tay') {
+                hintEl.innerHTML = '💡 <strong>Nâng tay (Shoulder Press):</strong> Giơ hai tay thẳng qua đầu (&gt; 150°) rồi hạ khuỷu tay (&lt; 85°) — cực dễ demo khi ngồi trước laptop!';
+            } else {
+                hintEl.innerHTML = '💡 <strong>Hít đất (Push-up):</strong> Gập khuỷu tay &lt; 95° khi hạ người và duỗi thẳng (&gt; 155°) để tính 1 Rep.';
+            }
+
+            document.getElementById('current-exercise-title').innerText = `ĐỘNG TÁC: ${name.toUpperCase()}`;
+            document.getElementById('rep-count').innerText = state.reps;
+            document.getElementById('rep-target').innerText = `/ ${target}`;
+            document.getElementById('rep-progress-bar').style.width = '0%';
+            document.getElementById('rep-stage-badge').innerText = 'Trạng thái: Sẵn sàng';
+            showToast(`Đã chọn bài tập ${name} - AI sẵn sàng đếm tự động`);
+        }
+
+        function resetRepCounter() {
+            state.reps = 0;
+            state.camBurned = 0;
+            state.repStage = 'up';
+            document.getElementById('rep-count').innerText = '0';
+            document.getElementById('cam-kcal-val').innerText = '0';
+            document.getElementById('rep-progress-bar').style.width = '0%';
+            showToast('Đã đặt lại bộ đếm về 0');
+        }
+
+        function recordCompletedRep() {
+            state.reps += 1;
+            state.camBurned += 8;
+            document.getElementById('rep-count').innerText = state.reps;
+            document.getElementById('cam-kcal-val').innerText = state.camBurned;
+            const pct = Math.min(100, Math.round((state.reps / state.targetReps) * 100));
+            document.getElementById('rep-progress-bar').style.width = `${pct}%`;
+
+            if (state.reps === state.targetReps) {
+                speakVietnamese(`Chúc mừng! Bạn đã hoàn thành mục tiêu ${state.targetReps} lần.`);
+                showToast(`Hoàn thành mục tiêu ${state.targetReps} reps!`);
+            } else {
+                speakVietnamese(`${state.reps}`);
+            }
+        }
+
+        // ==================== 4. CAMERA THẬT + MEDIAPIPE POSE AI TỰ ĐẾM REP ====================
+        function calculateAngle(a, b, c) {
+            // Tính góc tạo bởi 3 điểm khớp A - B - C (B là đỉnh khớp)
+            const radians = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(a.y - b.y, a.x - b.x);
+            let angle = Math.abs((radians * 180.0) / Math.PI);
+            if (angle > 180.0) angle = 360.0 - angle;
+            return Math.round(angle);
+        }
+
+        function initPoseEngine() {
+            if (poseDetector) return;
+            if (typeof Pose === 'undefined') {
+                showToast('Đang tải thư viện AI, vui lòng thử lại sau vài giây...');
+                return;
+            }
+
+            poseDetector = new Pose({
+                locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+            });
+
+            poseDetector.setOptions({
+                modelComplexity: 1,
+                smoothLandmarks: true,
+                enableSegmentation: false,
+                minDetectionConfidence: 0.55,
+                minTrackingConfidence: 0.55
+            });
+
+            poseDetector.onResults(onPoseResults);
+        }
+
+        async function toggleRealCamera() {
+            unlockMobileAudio();
+            if (state.isCameraOn) {
+                stopRealCamera();
+            } else {
+                await startRealCamera();
+            }
+        }
+
+        async function switchCameraFacing() {
+            currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
+            if (state.isCameraOn) {
+                stopRealCamera();
+                await startRealCamera();
+            }
+            showToast(currentFacingMode === 'user' ? 'Đã chuyển sang Camera trước' : 'Đã chuyển sang Camera sau');
+        }
+
+        async function startRealCamera() {
+            const video = document.getElementById('webcam-video');
+            const btnCam = document.getElementById('btn-toggle-cam');
+            const btnText = document.getElementById('btn-toggle-cam-text');
+            const btnFacing = document.getElementById('btn-switch-facing');
+            const statusBadge = document.getElementById('cam-status-badge');
+            const placeholder = document.getElementById('camera-placeholder-overlay');
+            const dot = document.getElementById('cam-live-dot');
+            const engineLabel = document.getElementById('cam-engine-label');
+
+            // Kiểm tra ngữ cảnh bảo mật HTTPS bắt buộc trên Android & iOS
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                showToast('Trình duyệt di động yêu cầu chạy qua HTTPS hoặc localhost để mở Camera!');
+                document.getElementById('ai-voice-transcript').innerText = '"Lưu ý: Trên iOS/Android, hãy mở trang qua link HTTPS (hoặc localhost) để cấp quyền Camera!"';
+                return;
+            }
+
+            try {
+                initPoseEngine();
+                // Tối ưu độ phân giải 640x480 giúp chạy mượt trên chip di động Android & iOS
+                mediaStream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        width: { ideal: 640 },
+                        height: { ideal: 480 },
+                        facingMode: { ideal: currentFacingMode }
+                    },
+                    audio: false
+                });
+
+                video.setAttribute('playsinline', 'true');
+                video.setAttribute('webkit-playsinline', 'true');
+                video.srcObject = mediaStream;
+                await video.play();
+
+                state.isCameraOn = true;
+                resizeCanvas();
+
+                // Cập nhật UI sang trạng thái Camera đang hoạt động
+                placeholder.classList.add('hidden');
+                btnCam.className = 'px-4 py-2 rounded-xl text-xs font-extrabold bg-rose-500 hover:bg-rose-600 text-white shadow-md shadow-rose-500/25 flex items-center gap-2 transition cursor-pointer';
+                btnText.innerText = 'Tắt Camera';
+                if (btnFacing) {
+                    btnFacing.classList.remove('hidden');
+                    btnFacing.classList.add('flex');
+                }
+                statusBadge.className = 'px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold';
+                statusBadge.innerText = 'Camera: ĐANG BẬT';
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping';
+                engineLabel.innerText = 'CAM-AI POSE LIVE • TỰ ĐỘNG ĐẾM REP';
+
+                speakVietnamese('Camera đã bật. Hãy vào tư thế chuẩn bị để bắt đầu tập.');
+                showToast('Đã bật Camera thật & AI Pose Tracking!');
+
+                // Bắt đầu vòng lặp gửi khung hình cho MediaPipe Pose
+                const processVideoFrame = async () => {
+                    if (!state.isCameraOn) return;
+                    if (video.readyState >= 2 && poseDetector && !isProcessingFrame) {
+                        isProcessingFrame = true;
+                        try {
+                            await poseDetector.send({ image: video });
+                        } catch (err) {
+                            console.warn('Pose frame error:', err);
+                        }
+                        isProcessingFrame = false;
+                    }
+                    detectionLoopId = requestAnimationFrame(processVideoFrame);
+                };
+                detectionLoopId = requestAnimationFrame(processVideoFrame);
+            } catch (error) {
+                console.error(error);
+                showToast('Không thể truy cập Camera! Hãy kiểm tra quyền Camera trong Cài đặt.');
+                document.getElementById('ai-voice-transcript').innerText = '"Không thể truy cập Camera. Vui lòng cho phép quyền Camera trên Safari/Chrome!"';
+            }
+        }
+
+        function stopRealCamera() {
+            state.isCameraOn = false;
+            if (detectionLoopId) cancelAnimationFrame(detectionLoopId);
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(track => track.stop());
+                mediaStream = null;
+            }
+
+            const video = document.getElementById('webcam-video');
+            if (video) video.srcObject = null;
+
+            const canvas = document.getElementById('pose-canvas');
+            if (canvas) {
+                const ctx = canvas.getContext('2d');
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+            }
+
+            // Khôi phục giao diện chờ
+            document.getElementById('camera-placeholder-overlay').classList.remove('hidden');
+            const btnCam = document.getElementById('btn-toggle-cam');
+            btnCam.className = 'px-4 py-2 rounded-xl text-xs font-extrabold bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-slate-950 shadow-md shadow-emerald-500/25 flex items-center gap-2 transition cursor-pointer';
+            document.getElementById('btn-toggle-cam-text').innerText = 'Bật Camera Thật';
+            const btnFacing = document.getElementById('btn-switch-facing');
+            if (btnFacing) {
+                btnFacing.classList.add('hidden');
+                btnFacing.classList.remove('flex');
+            }
+            const statusBadge = document.getElementById('cam-status-badge');
+            statusBadge.className = 'px-2.5 py-1 rounded-lg bg-slate-800 text-slate-400 border border-slate-700 text-xs font-semibold';
+            statusBadge.innerText = 'Camera đang tắt';
+            document.getElementById('cam-live-dot').className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping';
+            document.getElementById('cam-engine-label').innerText = 'CAM-AI STANDBY • ĐÃ TẮT CAMERA';
+            document.getElementById('live-posture-text').innerText = 'CAMERA ĐÃ TẮT';
+            showToast('Đã tắt Camera');
+        }
+
+        function onPoseResults(results) {
+            if (!state.isCameraOn) return;
+            const canvas = document.getElementById('pose-canvas');
+            const ctx = canvas.getContext('2d');
+            const w = canvas.width;
+            const h = canvas.height;
+
+            ctx.save();
+            ctx.clearRect(0, 0, w, h);
+
+            // Chỉ lật gương khi dùng Camera trước ('user'), không lật khi dùng Camera sau ('environment')
+            if (currentFacingMode === 'user') {
+                ctx.translate(w, 0);
+                ctx.scale(-1, 1);
+            }
+            ctx.drawImage(results.image, 0, 0, w, h);
+
+            if (results.poseLandmarks) {
+                const lm = results.poseLandmarks;
+
+                // Chọn bên cơ thể rõ nét hơn (trái hoặc phải)
+                const useLeft = (lm[25]?.visibility || 0) >= (lm[26]?.visibility || 0);
+                const shoulder = useLeft ? lm[11] : lm[12];
+                const elbow = useLeft ? lm[13] : lm[14];
+                const wrist = useLeft ? lm[15] : lm[16];
+                const hip = useLeft ? lm[23] : lm[24];
+                const knee = useLeft ? lm[25] : lm[26];
+                const ankle = useLeft ? lm[27] : lm[28];
+
+                let primaryAngle = 180;
+                let angleLabel = '';
+                let hasError = false;
+
+                if (state.exercise === 'Squat' && hip && knee && ankle && knee.visibility > 0.45) {
+                    primaryAngle = calculateAngle(hip, knee, ankle);
+                    const backAngle = shoulder && hip ? calculateAngle(shoulder, hip, { x: hip.x, y: hip.y - 0.3 }) : 0;
+                    angleLabel = `Góc gối: ${primaryAngle}°`;
+
+                    // Kiểm tra lỗi lưng cúi quá sâu khi squat
+                    if (backAngle > 45 && primaryAngle < 130) {
+                        hasError = true;
+                    }
+
+                    // Logic đếm Rep Squat: đứng (> 155°) -> hạ gối (< 105°) -> đứng dậy (> 155°)
+                    if (primaryAngle < 105 && state.repStage === 'up') {
+                        state.repStage = 'down';
+                        document.getElementById('rep-stage-badge').innerText = 'Trạng thái: Đang hạ thấp (Tốt)';
+                    } else if (primaryAngle > 155 && state.repStage === 'down') {
+                        state.repStage = 'up';
+                        document.getElementById('rep-stage-badge').innerText = 'Trạng thái: Đứng thẳng (+1 Rep)';
+                        recordCompletedRep();
+                    }
+                } else if (state.exercise === 'Nâng tay' && hip && shoulder && elbow && elbow.visibility > 0.45) {
+                    // Tính góc nâng cánh tay so với thân người (dễ demo ngay cả khi ngồi)
+                    primaryAngle = calculateAngle(hip, shoulder, elbow);
+                    angleLabel = `Góc nâng vai: ${primaryAngle}°`;
+
+                    if (primaryAngle > 145 && state.repStage === 'up') {
+                        state.repStage = 'down';
+                        document.getElementById('rep-stage-badge').innerText = 'Trạng thái: Đã giơ cao tay';
+                    } else if (primaryAngle < 75 && state.repStage === 'down') {
+                        state.repStage = 'up';
+                        document.getElementById('rep-stage-badge').innerText = 'Trạng thái: Hạ tay (+1 Rep)';
+                        recordCompletedRep();
+                    }
+                } else if (state.exercise === 'Hít đất' && shoulder && elbow && wrist && elbow.visibility > 0.45) {
+                    primaryAngle = calculateAngle(shoulder, elbow, wrist);
+                    angleLabel = `Góc khuỷu tay: ${primaryAngle}°`;
+
+                    if (primaryAngle < 95 && state.repStage === 'up') {
+                        state.repStage = 'down';
+                        document.getElementById('rep-stage-badge').innerText = 'Trạng thái: Đang hạ người';
+                    } else if (primaryAngle > 155 && state.repStage === 'down') {
+                        state.repStage = 'up';
+                        document.getElementById('rep-stage-badge').innerText = 'Trạng thái: Đẩy lên (+1 Rep)';
+                        recordCompletedRep();
+                    }
+                } else {
+                    angleLabel = 'Đang dò tìm khớp cơ thể...';
+                }
+
+                // Vẽ khung xương AI thật đè lên video
+                const boneColor = hasError ? '#F43F5E' : '#10B981';
+                if (typeof drawConnectors !== 'undefined' && typeof POSE_CONNECTIONS !== 'undefined') {
+                    drawConnectors(ctx, lm, POSE_CONNECTIONS, { color: boneColor, lineWidth: 4 });
+                    drawLandmarks(ctx, lm, { color: '#FFFFFF', fillColor: boneColor, lineWidth: 2, radius: 4 });
+                }
+
+                // Cập nhật nhãn góc khớp trực tiếp trên HUD
+                const pill = document.getElementById('live-posture-pill');
+                const pillText = document.getElementById('live-posture-text');
+                if (hasError) {
+                    pill.className = 'px-4 py-2 rounded-2xl bg-rose-500/25 backdrop-blur-md border border-rose-500/60 text-rose-300 text-xs font-extrabold flex items-center gap-2 transition-all';
+                    pillText.innerText = `CẢNH BÁO LƯNG CONG • ${angleLabel}`;
+                    const now = Date.now();
+                    if (now - state.lastWarningTime > 4500) {
+                        state.lastWarningTime = now;
+                        document.getElementById('ai-voice-transcript').innerText = '"Chú ý! Giữ thẳng lưng và mở rộng ngực khi hạ người!"';
+                        speakVietnamese('Chú ý giữ thẳng lưng khi hạ người.');
+                    }
+                } else {
+                    pill.className = 'px-4 py-2 rounded-2xl bg-emerald-500/20 backdrop-blur-md border border-emerald-500/40 text-emerald-300 text-xs font-extrabold flex items-center gap-2 transition-all';
+                    pillText.innerText = `TƯ THẾ CHUẨN • ${angleLabel}`;
+                }
+            } else {
+                document.getElementById('live-posture-text').innerText = 'HÃY ĐỨNG VÀO KHUNG HÌNH CAMERA';
+            }
+
+            ctx.restore();
+        }
+
+        function resizeCanvas() {
+            const canvas = document.getElementById('pose-canvas');
+            const video = document.getElementById('webcam-video');
+            const viewport = document.getElementById('camera-viewport');
+            if (!canvas || !viewport) return;
+
+            // Giữ đúng tỷ lệ khung hình thực tế của camera để không bị méo mặt/khung xương trên điện thoại dọc
+            if (video && video.videoWidth > 0 && video.videoHeight > 0) {
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+            } else {
+                const rect = viewport.getBoundingClientRect();
+                canvas.width = rect.width || 640;
+                canvas.height = rect.height || 480;
+            }
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+
+        // ==================== 5. LOGIC MÀN HÌNH 3: BÁO CÁO & ĐỒNG BỘ ====================
+        function finishWorkout() {
+            if (state.isCameraOn) {
+                stopRealCamera();
+            }
+            const finalBurned = state.camBurned > 0 ? state.camBurned : 120;
+            state.camBurned = finalBurned;
+            state.workoutSynced = false;
+            document.getElementById('summary-kcal-burned').innerText = `${finalBurned} kcal`;
+            document.getElementById('summary-avg-accuracy').innerText = state.posture === 'good' ? '94%' : '82%';
+            const repsMeta = document.getElementById('summary-reps-meta');
+            if (repsMeta) {
+                repsMeta.innerText = state.reps > 0
+                    ? `${state.reps} Reps ${state.exercise} hoàn thành`
+                    : `Dữ liệu mẫu: 45 Reps hoàn thành`;
+            }
+            switchTab('summary');
+            showToast('Đã tạo báo cáo phân tích buổi tập từ CamAI!');
+        }
+
+        function syncAndBackToDashboard() {
+            if (!state.workoutSynced) {
+                state.burnedKcal += state.camBurned;
+                state.workoutSynced = true;
+                updateDashboardUI();
+                showToast(`Đã cộng +${state.camBurned} kcal từ CamAI vào Tổng quan!`);
+            } else {
+                showToast('Buổi tập này đã được đồng bộ vào Tổng quan.');
+            }
+            switchTab('dashboard');
+        }
+
+        // ==================== 6. MODAL MÃ QR DEMO LỚP HỌC ====================
+        let isQrFullscreen = false;
+
+        function getCleanDemoUrl() {
+            try {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('qr');
+                url.hash = '';
+                return url.toString();
+            } catch (e) {
+                return window.location.href;
+            }
+        }
+
+        function renderQrCode(targetUrl) {
+            const container = document.getElementById('qr-canvas-container');
+            const preview = document.getElementById('qr-url-preview');
+            if (!container) return;
+
+            container.innerHTML = '';
+            const qrSize = isQrFullscreen ? Math.min(340, Math.floor(window.innerWidth * 0.72)) : 200;
+
+            if (typeof QRCode !== 'undefined') {
+                new QRCode(container, {
+                    text: targetUrl,
+                    width: qrSize,
+                    height: qrSize,
+                    colorDark: '#0f172a',
+                    colorLight: '#ffffff',
+                    correctLevel: QRCode.CorrectLevel.M
+                });
+            } else {
+                // Dự phòng khi không tải được thư viện QRCode.js
+                const img = document.createElement('img');
+                img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${qrSize}x${qrSize}&data=${encodeURIComponent(targetUrl)}`;
+                img.alt = 'Mã QR truy cập FitAI';
+                img.width = qrSize;
+                img.height = qrSize;
+                container.appendChild(img);
+            }
+
+            if (preview) preview.innerText = targetUrl;
+        }
+
+        function openQrModal() {
+            const modal = document.getElementById('qr-modal');
+            const input = document.getElementById('qr-url-input');
+            const warning = document.getElementById('qr-local-warning');
+            const warningScheme = document.getElementById('qr-warning-scheme');
+            if (!modal) return;
+
+            const cleanUrl = getCleanDemoUrl();
+            if (input && !input.value.trim()) {
+                input.value = cleanUrl;
+            }
+
+            const activeUrl = (input && input.value.trim()) ? input.value.trim() : cleanUrl;
+            const isLocalOnly = activeUrl.startsWith('file:') || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(activeUrl);
+            if (warning) {
+                if (isLocalOnly) {
+                    warning.classList.remove('hidden');
+                    if (warningScheme) {
+                        warningScheme.innerText = activeUrl.startsWith('file:') ? 'file://' : 'localhost';
+                    }
+                } else {
+                    warning.classList.add('hidden');
+                }
+            }
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            renderQrCode(activeUrl);
+            lucide.createIcons();
+        }
+
+        function closeQrModal() {
+            const modal = document.getElementById('qr-modal');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            if (isQrFullscreen) toggleQrFullscreen();
+        }
+
+        function applyCustomQrUrl() {
+            const input = document.getElementById('qr-url-input');
+            const warning = document.getElementById('qr-local-warning');
+            if (!input) return;
+
+            let val = input.value.trim();
+            if (!val) return;
+            if (!/^https?:\/\//i.test(val) && !val.startsWith('file:')) {
+                val = 'https://' + val;
+                input.value = val;
+            }
+
+            const isLocalOnly = val.startsWith('file:') || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(val);
+            if (warning) warning.classList.toggle('hidden', !isLocalOnly);
+
+            renderQrCode(val);
+            showToast('Đã tạo lại mã QR thành công!');
+        }
+
+        function toggleQrFullscreen() {
+            const card = document.getElementById('qr-modal-card');
+            const label = document.getElementById('qr-expand-label');
+            const customBox = document.getElementById('qr-custom-url-box');
+            const input = document.getElementById('qr-url-input');
+            if (!card) return;
+
+            isQrFullscreen = !isQrFullscreen;
+            if (isQrFullscreen) {
+                card.className = 'bg-white rounded-3xl max-w-xl w-full p-6 sm:p-8 shadow-2xl border border-slate-100 max-h-[95vh] overflow-y-auto transition-all';
+                if (label) label.innerText = 'Thu nhỏ lại';
+                if (customBox) customBox.classList.add('hidden');
+            } else {
+                card.className = 'bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-100 max-h-[92vh] overflow-y-auto transition-all';
+                if (label) label.innerText = 'Phóng to chiếu';
+                if (customBox) customBox.classList.remove('hidden');
+            }
+
+            const targetUrl = (input && input.value.trim()) ? input.value.trim() : getCleanDemoUrl();
+            renderQrCode(targetUrl);
+        }
+
+        async function copyDemoUrl() {
+            const input = document.getElementById('qr-url-input');
+            const url = (input && input.value.trim()) ? input.value.trim() : getCleanDemoUrl();
+            try {
+                await navigator.clipboard.writeText(url);
+                showToast('Đã sao chép đường dẫn demo!');
+            } catch (e) {
+                if (input) {
+                    input.select();
+                    document.execCommand('copy');
+                    showToast('Đã sao chép đường dẫn demo!');
+                } else {
+                    showToast('Hãy bôi đen và sao chép link bên dưới.');
+                }
+            }
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeQrModal();
+                closeFoodModal();
+            }
+        });
+
+        // Khởi chạy ban đầu
+        window.onload = () => {
+            calculateHealthMetrics(false);
+            resizeCanvas();
+            // Tự động mở mã QR khi chạy qua link ?qr=1 (tiện khi trình chiếu)
+            try {
+                const params = new URLSearchParams(window.location.search);
+                if (params.get('qr') === '1') {
+                    openQrModal();
+                }
+            } catch (e) {}
+        };
+    </script>
+</body>
+</html>
